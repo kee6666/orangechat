@@ -113,6 +113,9 @@ fun stripMarkers(text: String): String = text
     .replace(Regex("""\[\[draw\]\]""", RegexOption.IGNORE_CASE), "")
     .replace(Regex("""\[\[gomoku\]\]""", RegexOption.IGNORE_CASE), "")
     .replace(Regex("""\[\[move:\s*[a-oA-O]\d{1,2}\s*\]\]""", RegexOption.IGNORE_CASE), "")
+    .replace(Regex("""\[\[paint:.*?\]\]""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), "")
+    .replace(Regex("""\[\[naval\]\]""", RegexOption.IGNORE_CASE), "")
+    .replace(Regex("""\[\[fire:\s*[a-jA-J]\d{1,2}\s*\]\]""", RegexOption.IGNORE_CASE), "")
     .trim()
 
 private fun wins(list: List<Stone>, last: Stone): Boolean {

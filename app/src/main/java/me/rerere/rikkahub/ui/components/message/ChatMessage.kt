@@ -442,6 +442,14 @@ private fun MessagePartsBlock(
                         if (remember(part.text) { part.text.contains("[[draw]]", ignoreCase = true) }) {
                             me.rerere.rikkahub.ui.components.game.DrawBoardCard(text = part.text)
                         }
+                        // [[paint:...]] 是先生画的，气泡里直接画出来
+                        if (remember(part.text) { part.text.contains("[[paint:", ignoreCase = true) }) {
+                            me.rerere.rikkahub.ui.components.game.PaintCard(text = part.text)
+                        }
+                        // [[naval]] 海战棋
+                        if (remember(part.text) { part.text.contains("[[naval]]", ignoreCase = true) }) {
+                            me.rerere.rikkahub.ui.components.game.NavalCard(text = part.text)
+                        }
                         val transferAmount = remember(part.text) { parseTransferAmount(part.text) }
                         if (transferAmount != null) {
                             TransferBubble(amount = transferAmount, isUser = role == MessageRole.USER)
