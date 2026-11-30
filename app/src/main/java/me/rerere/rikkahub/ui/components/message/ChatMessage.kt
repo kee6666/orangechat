@@ -438,6 +438,10 @@ private fun MessagePartsBlock(
                         if (remember(part.text) { part.text.contains("[[gomoku]]", ignoreCase = true) }) {
                             me.rerere.rikkahub.ui.components.game.GomokuCard(text = part.text)
                         }
+                        // [[draw]] 在气泡里出画板；她画完交卷，图当图片消息发回来
+                        if (remember(part.text) { part.text.contains("[[draw]]", ignoreCase = true) }) {
+                            me.rerere.rikkahub.ui.components.game.DrawBoardCard(text = part.text)
+                        }
                         val transferAmount = remember(part.text) { parseTransferAmount(part.text) }
                         if (transferAmount != null) {
                             TransferBubble(amount = transferAmount, isUser = role == MessageRole.USER)

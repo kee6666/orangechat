@@ -330,6 +330,13 @@ private fun ChatPageContent(
         }
     }
 
+    // 你画我猜：她交卷，画好的图当图片消息发进聊天
+    LaunchedEffect(Unit) {
+        me.rerere.rikkahub.ui.components.game.DrawBus.outgoing.collect { parts ->
+            vm.handleMessageSend(parts, answer = true)
+        }
+    }
+
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxSize()

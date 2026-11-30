@@ -110,6 +110,7 @@ fun extractMove(text: String): Stone? {
 }
 
 fun stripMarkers(text: String): String = text
+    .replace(Regex("""\[\[draw\]\]""", RegexOption.IGNORE_CASE), "")
     .replace(Regex("""\[\[gomoku\]\]""", RegexOption.IGNORE_CASE), "")
     .replace(Regex("""\[\[move:\s*[a-oA-O]\d{1,2}\s*\]\]""", RegexOption.IGNORE_CASE), "")
     .trim()
