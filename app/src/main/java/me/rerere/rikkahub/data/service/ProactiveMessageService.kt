@@ -29,6 +29,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import androidx.core.app.NotificationCompat
 import android.os.Build
 import me.rerere.ai.core.MessageRole
+import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.core.Tool
 import me.rerere.ai.provider.Model
@@ -67,6 +68,9 @@ import me.rerere.rikkahub.plugin.provider.PluginToolProvider
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonObject
 import me.rerere.rikkahub.CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID
 import me.rerere.rikkahub.data.datastore.ProactiveMessageSetting
@@ -659,16 +663,17 @@ class ProactiveMessageTriggerService : android.app.Service(), KoinComponent {
                 val userReplied = lastMsgRole == MessageRole.USER
 
                 // 构建系统提示词（包含记忆 + 上下文，都放在最后面避免被网关淹没）
-                val systemPrompt = buildSystemPrompt(assistant, settings, idleMinutes, proactiveSetting.jumpIdleThresholdMinutes, isFromDeviceEvent, if (isFromDeviceEvent) deviceEventContext else contextStr, lastAiText, userReplied, gardenWakeContext)
+                val workState = AutonomousWorkState.read(this@ProactiveMessageTriggerService, assistant.id.toString())
+                val systemPrompt = buildSystemPrompt(assistant, settings, idleMinutes, proactiveSetting.jumpIdleThresholdMinutes, isFromDeviceEvent, if (isFromDeviceEvent) deviceEventContext else contextStr, lastAiText, userReplied, gardenWakeContext, workState)
 
                 // user message 只放简短指令（上下文已在系统提示词中）
                 val userMessage = UIMessage(
                     role = MessageRole.USER,
                     parts = listOf(UIMessagePart.Text(
                         if (isFromDeviceEvent) {
-                            "请根据以上用户动向决定是否发消息。没什么好说的就回复 [PASS]。"
+                            "请根据以上用户动向和当前事项决定行动。能推进事项就先推进一步并保存进度。没有值得行动的事才回复 [PASS]。"
                         } else {
-                            "请根据以上上下文决定是否发消息。没什么好说的就回复 [PASS] 即可，不要强行找话题。"
+                            "请先检查当前事项。能推进就推进一步并保存进度，需要分享时再发消息。没有值得行动的事才回复 [PASS]。"
                         }
                     ))
                 )
@@ -707,7 +712,7 @@ class ProactiveMessageTriggerService : android.app.Service(), KoinComponent {
                 val providerImpl = providerManager.getProviderByType(providerSetting)
 
                 // 构建工具列表（与 ChatService 保持一致）
-                val tools = buildTools(settings, assistant, model)
+                val tools = buildTools(settings, assistant, model, allowAutonomousWork = isFromDeviceEvent || isGardenWake)
 
                 // 主动消息场景：支持工具调用，但限制最大步数
                 // temperature 不强制默认 0.8f，保持与 GenerationHandler 一致（assistant.temperature 为 null 时不传），
@@ -937,7 +942,7 @@ class ProactiveMessageTriggerService : android.app.Service(), KoinComponent {
      * 构建系统提示词，包含记忆等内容
      * isFromDeviceEvent: 是否由激进模式设备事件触发
      */
-    private suspend fun buildSystemPrompt(assistant: Assistant, settings: Settings, idleMinutes: Int = 0, jumpThreshold: Int = 120, isFromDeviceEvent: Boolean = false, deviceEventContext: String? = null, lastAiText: String? = null, userReplied: Boolean = true, gardenWakeContext: String? = null): String {
+    private suspend fun buildSystemPrompt(assistant: Assistant, settings: Settings, idleMinutes: Int = 0, jumpThreshold: Int = 120, isFromDeviceEvent: Boolean = false, deviceEventContext: String? = null, lastAiText: String? = null, userReplied: Boolean = true, gardenWakeContext: String? = null, workState: AutonomousWorkState.Snapshot = AutonomousWorkState.Snapshot()): String {
         return buildString {
             // 基础系统提示词
             val effectiveSystemPrompt = if (assistant.allowConversationSystemPrompt) {
@@ -948,6 +953,15 @@ class ProactiveMessageTriggerService : android.app.Service(), KoinComponent {
             if (effectiveSystemPrompt.isNotBlank()) {
                 append(effectiveSystemPrompt)
             }
+
+            appendLine()
+            appendLine("## 自主事项（跨唤醒保留）")
+            if (workState.title.isBlank() || workState.status == "idle") {
+                appendLine("当前没有已建立的事项。只有确实产生了值得推进的目标时，才建立一条事项。")
+            } else {
+                appendLine(workState.asPrompt())
+            }
+            appendLine("如果推进了事项，必须调用 update_autonomous_work 保存真实进度、下一步和状态。不要为了看起来有行动而编造完成内容。")
 
             // 记忆（设备事件上下文移到最后面，避免被网关注入的内容淹没）
             if (assistant.enableMemory) {
@@ -1119,7 +1133,7 @@ class ProactiveMessageTriggerService : android.app.Service(), KoinComponent {
      * 只加载系统工具 + 本地工具 + MCP 工具 + 插件工具，不加载搜索/Skill 工具，
      * 避免工具过多导致请求体过大触发 API 400。
      */
-    private suspend fun buildTools(settings: Settings, assistant: Assistant, model: Model): List<Tool> {
+    private suspend fun buildTools(settings: Settings, assistant: Assistant, model: Model, allowAutonomousWork: Boolean = false): List<Tool> {
         return buildList {
             // 本地工具（助手已启用的）
             addAll(localTools.getTools(assistant.localTools))
@@ -1148,8 +1162,43 @@ class ProactiveMessageTriggerService : android.app.Service(), KoinComponent {
 
             // 插件工具
             addAll(pluginToolProvider.getTools())
+
+            // 连续性工具只在自主唤醒通道提供，普通定时开口没有写入权限。
+            if (allowAutonomousWork) add(autonomousWorkStateTool(assistant.id.toString()))
         }
     }
+
+    private fun autonomousWorkStateTool(assistantId: String): Tool = Tool(
+        name = "update_autonomous_work",
+        description = "保存当前自主事项的进度，供下一次唤醒继续推进。只记录真实完成的工作。",
+        parameters = {
+            InputSchema.Obj(
+                properties = buildJsonObject {
+                    put("title", buildJsonObject { put("type", "string"); put("description", "事项标题") })
+                    put("objective", buildJsonObject { put("type", "string"); put("description", "事项目标") })
+                    put("completed", buildJsonObject { put("type", "string"); put("description", "截至现在实际完成的内容") })
+                    put("nextStep", buildJsonObject { put("type", "string"); put("description", "下一次应该做的一个具体步骤") })
+                    put("status", buildJsonObject { put("type", "string"); put("description", "active、paused、done 或 idle") })
+                    put("note", buildJsonObject { put("type", "string"); put("description", "可选的短备注") })
+                }
+            )
+        },
+        execute = { args ->
+            val input = args.jsonObject
+            val value = { key: String -> input[key]?.jsonPrimitive?.content }
+            val snapshot = AutonomousWorkState.update(
+                context = this@ProactiveMessageTriggerService,
+                assistantId = assistantId,
+                title = value("title"),
+                objective = value("objective"),
+                completed = value("completed"),
+                nextStep = value("nextStep"),
+                status = value("status"),
+                note = value("note"),
+            )
+            listOf(UIMessagePart.Text(snapshot.asPrompt()))
+        }
+    )
 
     /**
      * 基于 AI 消息 id 在对话里就地更新（保留 MessageNode.id，避免 Compose 重建/状态丢失）
