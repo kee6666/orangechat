@@ -103,6 +103,9 @@ fun SettingProactiveMessagePage(vm: SettingVM = koinInject()) {
                 .fillMaxSize()
                 .padding(padding),
         ) {
+            item(key = "daybreak") {
+                DaybreakPanel(settings.assistantId.toString())
+            }
             item {
                 CardGroup {
                     item(

@@ -671,9 +671,9 @@ class ProactiveMessageTriggerService : android.app.Service(), KoinComponent {
                     role = MessageRole.USER,
                     parts = listOf(UIMessagePart.Text(
                         if (isFromDeviceEvent) {
-                            "请根据以上用户动向和当前事项决定行动。能推进事项就先推进一步并保存进度。没有值得行动的事才回复 [PASS]。"
+                            "根据以上动向判断有没有值得分享的内容，没有就回复 [PASS]。"
                         } else {
-                            "请先检查当前事项。能推进就推进一步并保存进度，需要分享时再发消息。没有值得行动的事才回复 [PASS]。"
+                            "有值得分享的结果才发消息，否则回复 [PASS]。"
                         }
                     ))
                 )
@@ -712,7 +712,7 @@ class ProactiveMessageTriggerService : android.app.Service(), KoinComponent {
                 val providerImpl = providerManager.getProviderByType(providerSetting)
 
                 // 构建工具列表（与 ChatService 保持一致）
-                val tools = buildTools(settings, assistant, model, allowAutonomousWork = isFromDeviceEvent || isGardenWake)
+                val tools = buildTools(settings, assistant, model, allowAutonomousWork = (isFromDeviceEvent || isGardenWake) && !workState.managed)
 
                 // 主动消息场景：支持工具调用，但限制最大步数
                 // temperature 不强制默认 0.8f，保持与 GenerationHandler 一致（assistant.temperature 为 null 时不传），
@@ -956,12 +956,14 @@ class ProactiveMessageTriggerService : android.app.Service(), KoinComponent {
 
             appendLine()
             appendLine("## 自主事项（跨唤醒保留）")
-            if (workState.title.isBlank() || workState.status == "idle") {
-                appendLine("当前没有已建立的事项。只有确实产生了值得推进的目标时，才建立一条事项。")
+            if (workState.managed) {
+                appendLine("破晓工作区由独立任务处理，不要在聊天中执行或汇报。")
             } else {
-                appendLine(workState.asPrompt())
+                if (workState.title.isNotBlank() && workState.status != "idle") appendLine(workState.asPrompt())
+                if (isFromDeviceEvent || gardenWakeContext != null) {
+                    appendLine("可用 update_autonomous_work 记录真实事项供用户选择。不要虚构进度。")
+                } else appendLine("本轮事项只读。")
             }
-            appendLine("如果推进了事项，必须调用 update_autonomous_work 保存真实进度、下一步和状态。不要为了看起来有行动而编造完成内容。")
 
             // 记忆（设备事件上下文移到最后面，避免被网关注入的内容淹没）
             if (assistant.enableMemory) {

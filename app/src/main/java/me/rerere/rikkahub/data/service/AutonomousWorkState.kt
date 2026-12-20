@@ -9,7 +9,6 @@ package me.rerere.rikkahub.data.service
 import android.content.Context
 import org.json.JSONObject
 import java.io.File
-import java.io.IOException
 
 /**
  * 一个与聊天数据库隔离的、可跨唤醒恢复的当前工作状态。
@@ -29,7 +28,12 @@ object AutonomousWorkState {
         val status: String = "idle",
         val notes: List<String> = emptyList(),
         val updatedAt: Long = 0L,
+        // Non-empty only for a user-confirmed Daybreak item, including finished drafts.
+        val runId: String = "",
+        val failures: Int = 0,
     ) {
+        val managed: Boolean get() = runId.isNotEmpty()
+        val runnable: Boolean get() = managed && isActive() && nextStep.isNotBlank() && failures in 0..1
         fun isActive(): Boolean = title.isNotBlank() && status == "active"
 
         fun asPrompt(): String = buildString {
@@ -62,6 +66,8 @@ object AutonomousWorkState {
                     (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }.takeLast(MAX_NOTES)
                 } ?: emptyList(),
                 updatedAt = json.optLong("updatedAt", 0L),
+                runId = json.optString("runId"),
+                failures = json.optInt("failures", 0),
             )
         }.getOrElse {
             Snapshot(status = "paused", notes = listOf("状态文件读取失败，等待人工检查"))
@@ -78,8 +84,12 @@ object AutonomousWorkState {
         nextStep: String? = null,
         status: String? = null,
         note: String? = null,
+        expected: Snapshot? = null,
+        runId: String? = null,
+        failures: Int? = null,
     ): Snapshot {
         val old = read(context, assistantId)
+        check(if (expected == null) !old.managed else old == expected) { "stale work checkpoint" }
         require(old.notes.none { it == "状态文件读取失败，等待人工检查" || it == "状态文件过大，等待人工检查" }) {
             "autonomous work state requires manual recovery"
         }
@@ -90,9 +100,12 @@ object AutonomousWorkState {
             completed = completed?.trim()?.take(MAX_FIELD_LENGTH) ?: old.completed,
             nextStep = nextStep?.trim()?.take(MAX_FIELD_LENGTH) ?: old.nextStep,
             status = nextStatus,
-            notes = (old.notes + note.orEmpty().trim().takeIf { it.isNotBlank() }.orEmpty()).takeLast(MAX_NOTES),
+            runId = runId ?: old.runId,
+            failures = failures ?: old.failures,
+            notes = (old.notes + listOfNotNull(note?.trim()?.take(320)?.takeIf { it.isNotBlank() })).takeLast(MAX_NOTES),
             updatedAt = System.currentTimeMillis(),
         )
+        require(snapshot.status != "active" || (snapshot.title.isNotBlank() && snapshot.nextStep.isNotBlank()))
         val json = JSONObject().apply {
             put("title", snapshot.title)
             put("objective", snapshot.objective)
@@ -100,7 +113,9 @@ object AutonomousWorkState {
             put("nextStep", snapshot.nextStep)
             put("status", snapshot.status)
             put("updatedAt", snapshot.updatedAt)
-            put("notes", snapshot.notes)
+            put("notes", org.json.JSONArray(snapshot.notes))
+            put("runId", snapshot.runId)
+            put("failures", snapshot.failures)
         }
         val file = stateFile(context, assistantId)
         val encoded = json.toString()
@@ -114,6 +129,13 @@ object AutonomousWorkState {
         }
         return snapshot
     }
+
+    @Synchronized
+    internal fun clear(context: Context, assistantId: String, expected: Snapshot) {
+        check(expected.title.isNotBlank() && !expected.runnable && read(context, assistantId) == expected)
+        check(stateFile(context, assistantId).delete())
+    }
+
     private fun stateFile(context: Context, assistantId: String): File {
         val safeId = assistantId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
         require(safeId.isNotBlank() && safeId.length <= 100)
