@@ -4,6 +4,14 @@ import java.time.LocalDate
 import org.junit.Test
 
 class DaybreakTest {
+    @Test fun toolPolicy() {
+        check(DaybreakArgs.validate("read_note", "{}").isEmpty())
+        DaybreakArgs.validate("stage_note", """{"text":"abc"}""")
+        check(runCatching { DaybreakArgs.validate("other", "{}") }.isFailure)
+        for (invalid in listOf("{}", "[]", "bad", """{"text":12}""", """{"text":"${"x".repeat(801)}"}""")) {
+            check(runCatching { DaybreakArgs.validate("stage_note", invalid) }.isFailure)
+        }
+    }
     private val day = LocalDate.of(2026, 12, 20)
     private val start = 1_800_000_000_000L
     private val budget = AutonomousWorkBudget(day)

@@ -50,7 +50,7 @@ internal fun DaybreakPanel(id: String) = key(id) {
     }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("破晓 · 独立工作", style = MaterialTheme.typography.titleMedium)
-        Text("仅处理文字草稿，不读聊天、不操作手机。开始后会将事项交给当前助手的模型，可能计费。每日全机最多 8 轮，23:00 至 8:00 或低电量时暂停。", style = MaterialTheme.typography.bodySmall)
+        Text("默认仅处理文字草稿，不读聊天、不操作手机。开始后会将事项交给当前助手的模型，可能计费。每日全机最多 8 轮，23:00 至 8:00 或低电量时暂停。", style = MaterialTheme.typography.bodySmall)
         val old = item ?: return@Column
         val status = when {
             old.runnable -> "进行中 · 后台约每 15 分钟检查一次，系统可能延后"
@@ -63,10 +63,12 @@ internal fun DaybreakPanel(id: String) = key(id) {
         if (old.updatedAt > 0) Text("上次保存：" + DateFormat.getDateTimeInstance().format(Date(old.updatedAt)))
         if (old.objective.isNotBlank()) Text("目标：${old.objective}")
         if (old.completed.isNotBlank()) SelectionContainer { Text(old.completed) }
+        if (old.notebook.isNotBlank()) SelectionContainer { Text("事项笔记：${old.notebook}") }
         old.notes.lastOrNull()?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         val empty = old.status == "idle" && !old.managed
         var title by remember(old) { mutableStateOf(if (empty) "" else old.title) }
         var step by remember(old) { mutableStateOf(if (empty) "" else old.nextStep) }
+        var tools by remember(old) { mutableStateOf(false) }
         var confirm by remember(old) { mutableStateOf(false) }
         fun submit(start: Boolean, clear: Boolean = false) {
             if (busy) return
@@ -77,7 +79,7 @@ internal fun DaybreakPanel(id: String) = key(id) {
             scope.launch {
                 try {
                     item = withContext(Dispatchers.IO) {
-                        DaybreakWorker.change(ctx, id, old, start, text, instruction, clear)
+                        DaybreakWorker.change(ctx, id, old, start, text, instruction, clear, tools)
                         AutonomousWorkState.read(ctx, id)
                     }
                 } catch (e: CancellationException) {
@@ -89,6 +91,7 @@ internal fun DaybreakPanel(id: String) = key(id) {
         }
         if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
         if (old.runnable) {
+            if (old.toolsEnabled) Text("工具已授权：本地时间、事项笔记。暂停即停止后续调用。")
             Text("${old.title} · 下一步：${old.nextStep}")
             Button(onClick = { submit(false) }, enabled = !busy) { Text("暂停工作") }
         } else if (old.title.isNotBlank() || old.status == "idle") {
@@ -97,6 +100,10 @@ internal fun DaybreakPanel(id: String) = key(id) {
                     label = { Text("事项标题") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = step, onValueChange = { step = it.take(2000) },
                     label = { Text("下一步 · 把要处理的文字也放在这里") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                TextButton(onClick = { tools = !tools }, enabled = !busy) {
+                    Text(if (tools) "☑ 本次允许工具" else "☐ 本次允许工具")
+                }
+                Text("可读本机时间和时区、读写本事项笔记。工具结果发给当前模型，每轮最多 3 次模型请求，可能增加费用。暂停后继续需重新授权。", style = MaterialTheme.typography.bodySmall)
                 Button(onClick = { submit(true) }, enabled = !busy && title.isNotBlank() && step.isNotBlank()) {
                     Text(if (old.managed) "继续工作" else "开始独立工作")
                 }
@@ -105,7 +112,7 @@ internal fun DaybreakPanel(id: String) = key(id) {
                 if (!confirm) {
                     TextButton(onClick = { confirm = true }, enabled = !busy) { Text("另开一项") }
                 } else {
-                    Text("当前草稿和进度将被清空，请先复制需要保留的内容。")
+                    Text("当前草稿、笔记和进度将被清空，请先复制需要保留的内容。")
                     TextButton(onClick = { submit(false, true) }, enabled = !busy) { Text("确认清空") }
                     TextButton(onClick = { confirm = false }) { Text("取消") }
                 }

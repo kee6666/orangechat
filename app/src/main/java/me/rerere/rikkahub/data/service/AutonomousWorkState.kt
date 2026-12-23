@@ -31,6 +31,8 @@ object AutonomousWorkState {
         // Non-empty only for a user-confirmed Daybreak item, including finished drafts.
         val runId: String = "",
         val failures: Int = 0,
+        val notebook: String = "",
+        val toolsEnabled: Boolean = false,
     ) {
         val managed: Boolean get() = runId.isNotEmpty()
         val runnable: Boolean get() = managed && isActive() && nextStep.isNotBlank() && failures in 0..1
@@ -67,6 +69,8 @@ object AutonomousWorkState {
                 } ?: emptyList(),
                 updatedAt = json.optLong("updatedAt", 0L),
                 runId = json.optString("runId"),
+                notebook = json.optString("notebook"),
+                toolsEnabled = json.optBoolean("toolsEnabled", false),
                 failures = json.optInt("failures", 0),
             )
         }.getOrElse {
@@ -87,6 +91,8 @@ object AutonomousWorkState {
         expected: Snapshot? = null,
         runId: String? = null,
         failures: Int? = null,
+        notebook: String? = null,
+        toolsEnabled: Boolean? = null,
     ): Snapshot {
         val old = read(context, assistantId)
         check(if (expected == null) !old.managed else old == expected) { "stale work checkpoint" }
@@ -102,6 +108,8 @@ object AutonomousWorkState {
             status = nextStatus,
             runId = runId ?: old.runId,
             failures = failures ?: old.failures,
+            notebook = notebook ?: old.notebook,
+            toolsEnabled = toolsEnabled ?: old.toolsEnabled,
             notes = (old.notes + listOfNotNull(note?.trim()?.take(320)?.takeIf { it.isNotBlank() })).takeLast(MAX_NOTES),
             updatedAt = System.currentTimeMillis(),
         )
@@ -116,6 +124,8 @@ object AutonomousWorkState {
             put("notes", org.json.JSONArray(snapshot.notes))
             put("runId", snapshot.runId)
             put("failures", snapshot.failures)
+            put("notebook", snapshot.notebook)
+            put("toolsEnabled", snapshot.toolsEnabled)
         }
         val file = stateFile(context, assistantId)
         val encoded = json.toString()

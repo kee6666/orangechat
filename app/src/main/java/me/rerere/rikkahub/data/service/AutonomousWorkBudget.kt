@@ -19,7 +19,24 @@ internal data class AutonomousWorkBudget(val day: LocalDate, val count: Int = 0,
     }
 }
 
-/** Single-turn protocol. No tool execution, routing to chat or interpretation of actions. */
+internal object DaybreakArgs {
+    fun validate(name: String, raw: String): kotlinx.serialization.json.JsonObject {
+        require(raw.length <= 5000)
+        val args = Json.parseToJsonElement(raw.ifBlank { "{}" }).jsonObject
+        when (name) {
+            "get_time_info", "read_note" -> require(args.isEmpty())
+            "stage_note" -> {
+                require(args.keys == setOf("text"))
+                val value = args.getValue("text") as JsonPrimitive
+                require(value.isString && value.content.isNotBlank() && value.content.length <= 800)
+            }
+            else -> error("unsupported tool")
+        }
+        return args
+    }
+}
+
+/** Final checkpoint only. */
 internal data class WorkStep(val status: String, val result: String, val next: String) {
     companion object {
         fun parse(raw: String, completed: String, previous: String): WorkStep {
