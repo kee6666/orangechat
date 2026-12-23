@@ -64,7 +64,7 @@ internal fun DaybreakPanel(id: String) = key(id) {
         if (old.objective.isNotBlank()) Text("目标：${old.objective}")
         if (old.completed.isNotBlank()) SelectionContainer { Text(old.completed) }
         if (old.notebook.isNotBlank()) SelectionContainer { Text("事项笔记：${old.notebook}") }
-        old.notes.lastOrNull()?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        old.notes.takeLast(3).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
         val empty = old.status == "idle" && !old.managed
         var title by remember(old) { mutableStateOf(if (empty) "" else old.title) }
         var step by remember(old) { mutableStateOf(if (empty) "" else old.nextStep) }
@@ -93,6 +93,21 @@ internal fun DaybreakPanel(id: String) = key(id) {
         if (old.runnable) {
             if (old.toolsEnabled) Text("工具已授权：本地时间、事项笔记。暂停即停止后续调用。")
             Text("${old.title} · 下一步：${old.nextStep}")
+            var queued by remember(old) { mutableStateOf(false) }
+            Text("测试会实际推进任务并计费，连续两次失败会暂停。可跳过45分钟退避，仍需间隔12分钟且有剩余额度。", style = MaterialTheme.typography.bodySmall)
+            TextButton(enabled = !busy, onClick = {
+                busy = true
+                error = ""
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { DaybreakWorker.test(ctx, id, old) }
+                        queued = true
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { error = "未能提交测试，检查任务状态" }
+                    finally { busy = false }
+                }
+            }) { Text("立即测试一次") }
+            if (queued) Text("已提交。若时间、间隔、电量或额度不符，本次会跳过。")
             Button(onClick = { submit(false) }, enabled = !busy) { Text("暂停工作") }
         } else if (old.title.isNotBlank() || old.status == "idle") {
             if (old.status != "done") {

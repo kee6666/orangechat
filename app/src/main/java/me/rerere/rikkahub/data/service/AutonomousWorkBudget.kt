@@ -36,23 +36,25 @@ internal object DaybreakArgs {
     }
 }
 
+internal class StepError(val explanation: String) : IllegalArgumentException(explanation)
+
 /** Final checkpoint only. */
 internal data class WorkStep(val status: String, val result: String, val next: String) {
     companion object {
         fun parse(raw: String, completed: String, previous: String): WorkStep {
             require(raw.length <= 8192)
             val obj = Json.parseToJsonElement(raw.trim()).jsonObject
-            require(obj.keys == setOf("status", "result", "next"))
+            if (obj.keys != setOf("status", "result", "next")) throw StepError("字段不符")
             fun field(key: String): String {
                 val value = obj.getValue(key) as JsonPrimitive
                 require(value.isString)
                 return value.content.trim().also { require(it.length <= 2000) }
             }
             val step = WorkStep(field("status"), field("result"), field("next"))
-            require(step.result.isNotBlank() && step.result != completed.trim())
+            if (step.result.isBlank() || step.result == completed.trim()) throw StepError("成果为空或重复")
             when (step.status) {
-                "active" -> require(step.next.isNotBlank() && step.next != previous.trim())
-                "paused", "done" -> require(step.next.isEmpty())
+                "active" -> if (step.next.isBlank() || step.next == previous.trim()) throw StepError("下一步为空或重复")
+                "paused", "done" -> if (step.next.isNotEmpty()) throw StepError("结束时下一步应为空")
                 else -> error("invalid step status")
             }
             return step

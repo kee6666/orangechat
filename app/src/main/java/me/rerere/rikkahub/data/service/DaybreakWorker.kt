@@ -84,6 +84,13 @@ class DaybreakWorker(context: Context, params: WorkerParameters) : CoroutineWork
             if (old.managed) wm.cancelUniqueWork(name(old.runId))
         }
 
+        internal fun test(ctx: Context, id: String, old: Checkpoint) {
+            require(old.runnable && old == AutonomousWorkState.read(ctx, id))
+            val request = androidx.work.OneTimeWorkRequestBuilder<DaybreakWorker>()
+                .setInputData(workDataOf("owner" to id, "run" to old.runId, "test" to old.updatedAt)).build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork("test:${old.runId}", androidx.work.ExistingWorkPolicy.KEEP, request).result.get(10, TimeUnit.SECONDS)
+        }
+
         /** Device-wide quota. Invalid or unwritable disk state must never grant extra calls. */
         @Synchronized
         private fun reserve(ctx: Context, failures: Int): Boolean {
@@ -114,7 +121,10 @@ class DaybreakWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val ctx = applicationContext
         try {
             val old = AutonomousWorkState.read(ctx, id)
-            if (old.runId == run && old.runnable) turn(ctx, id, old)
+            val test = inputData.getLong("test", -1L)
+            if (old.runId == run && old.runnable && (test == -1L || old.updatedAt == test)) {
+                turn(ctx, id, old, test != -1L)
+            }
             val latest = AutonomousWorkState.read(ctx, id)
             if (latest.runId != run || !latest.runnable) WorkManager.getInstance(ctx).cancelUniqueWork(name(run))
         } catch (e: CancellationException) {
@@ -125,7 +135,7 @@ class DaybreakWorker(context: Context, params: WorkerParameters) : CoroutineWork
         Result.success()
     }
 
-    private suspend fun turn(ctx: Context, id: String, old: Checkpoint) {
+    private suspend fun turn(ctx: Context, id: String, old: Checkpoint, manual: Boolean) {
         val koin = GlobalContext.get()
         val settings = koin.get<SettingsStore>().settingsFlow.first()
         val assistant = settings.assistants.firstOrNull { it.id.toString() == id } ?: return
@@ -165,7 +175,10 @@ class DaybreakWorker(context: Context, params: WorkerParameters) : CoroutineWork
             UIMessage(role = MessageRole.USER, parts = listOf(UIMessagePart.Text(taskText))),
         )
         currentCoroutineContext().ensureActive()
-        if (AutonomousWorkState.read(ctx, id) != old || !reserve(ctx, old.failures)) return
+        if (AutonomousWorkState.read(ctx, id) != old) return
+        if (!reserve(ctx, if (manual) 0 else old.failures)) return
+        var phase = "准备"
+        var attempt = 0
         var reason = "请求超时"
         val step = try {
             withTimeoutOrNull(120_000L) {
@@ -177,24 +190,37 @@ class DaybreakWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     val request = if (round == 2) params.copy(tools = emptyList()) else params
                     // Accumulate each reply separately: history may end with an assistant tool turn.
                     var buffer = listOf(messages.last())
+                    attempt = round + 1
+                    phase = "模型请求/接收流"
                     provider.streamText(config, history, request).collect { chunk ->
                         buffer = buffer.handleMessageChunk(chunk = chunk, model = model)
                     }
+                    phase = "检查回复角色或空流"
                     val answer = buffer.last()
                     require(answer.role == MessageRole.ASSISTANT)
                     val calls = answer.getTools()
                     if (calls.isEmpty()) {
                         val raw = answer.parts.filterIsInstance<UIMessagePart.Text>().joinToString("") { it.text }
+                        phase = when {
+                            raw.isBlank() -> "无正文或工具调用"
+                            raw.trimStart().startsWith("```") -> "JSON 含代码围栏"
+                            else -> "解析成果 JSON (${raw.length} 字符)"
+                        }
                         return@withTimeoutOrNull WorkStep.parse(raw, old.completed, old.nextStep)
                     }
+                    phase = "工具数量或轮次超限"
                     require(round < 2 && calls.size <= 3)
                     val parts = answer.parts.map { part ->
                         if (part !is UIMessagePart.Tool) return@map part
                         currentCoroutineContext().ensureActive()
                         check(AutonomousWorkState.read(ctx, id) == old)
+                        phase = "工具调用 ID 或状态"
                         require(part.canResumeExecution && part.toolCallId.isNotBlank() && seen.add(part.toolCallId))
+                        phase = "工具不在授权列表"
                         val tool = allowed.single { it.name == part.toolName && !it.needsApproval }
+                        phase = "${tool.name} 参数校验"
                         val args = DaybreakArgs.validate(tool.name, part.input)
+                        phase = "${tool.name} 执行"
                         val result = tool.execute(args)
                         used.add(tool.name)
                         part.copy(output = result)
@@ -206,12 +232,16 @@ class DaybreakWorker(context: Context, params: WorkerParameters) : CoroutineWork
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            reason = "请求失败、返回无效或没有推进"
+            reason = when (e) {
+                is StepError -> e.explanation
+                else -> e.javaClass.simpleName.take(48)
+            }
             null
         }
         currentCoroutineContext().ensureActive()
         val trace = if (used.isEmpty()) "" else used.joinToString(" → ", postfix = " · ")
         val saved = if (step == null) {
+            reason = "第${attempt}次 · $phase · $reason"
             val count = old.failures + 1
             AutonomousWorkState.update(ctx, id, expected = old, failures = count,
                 status = if (count >= 2) "paused" else "active",
