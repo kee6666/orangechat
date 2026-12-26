@@ -19,8 +19,8 @@ android {
         applicationId = "me.rerere.orangechat"
         minSdk = 26
         targetSdk = 37
-        versionCode = 304
-        versionName = "2.4.2-Daybreak"
+        versionCode = 305
+        versionName = "2.4.3-cachekey"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

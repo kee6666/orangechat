@@ -67,6 +67,9 @@ data class TextGenerationParams(
     val reasoningLevel: ReasoningLevel = ReasoningLevel.OFF,
     val customHeaders: List<CustomHeader> = emptyList(),
     val customBody: List<CustomBody> = emptyList(),
+    // OpenAI 提示缓存路由亲和键（prompt_cache_key）。同一会话传同一个值，请求才会落到同一台机器上，
+    // 否则按前缀 hash 分散路由，缓存时有时无。为空时不发这个字段，交给上游默认。
+    val cacheKey: String? = null,
 )
 
 @Serializable

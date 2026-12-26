@@ -226,6 +226,12 @@ class ResponseAPI(
             if (!params.model.tools.contains(BuiltInTools.ImageGeneration)) {
                 put("store", false)
             }
+            // 提示缓存路由亲和键：同一会话同一个值，请求才会被路由到同一台持有前缀缓存的机器。
+            // 不带这个字段时 OpenAI 只按前缀 hash 分路由，命中时有时无。
+            // customBody 可显式覆盖（mergeCustomBody 在最后合并）。
+            params.cacheKey?.takeIf { it.isNotBlank() }?.let {
+                put("prompt_cache_key", it)
+            }
 
             if (isModelAllowTemperature(params.model)) {
                 if (params.temperature != null) put("temperature", params.temperature)

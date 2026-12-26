@@ -230,6 +230,7 @@ class GenerationHandler(
                     processingStatus = processingStatus,
                     conversationSystemPrompt = conversationSystemPrompt,
                     workspaceCwd = workspaceCwd,
+                    conversationId = conversationId,
                 )
                 messages = messages.visualTransforms(
                     transformers = outputTransformers,
@@ -427,6 +428,7 @@ class GenerationHandler(
         processingStatus: MutableStateFlow<String?> = MutableStateFlow(null),
         conversationSystemPrompt: String? = null,
         workspaceCwd: String? = null,
+        conversationId: String? = null,
     ) {
         var externalMemoryBlock = ""
         // 最近会话是纯参考信息，且标题/日期天天变。留在 system 里等于给前缀缓存设了个每天必坏的闹钟，
@@ -667,7 +669,9 @@ class GenerationHandler(
             customBody = buildList {
                 addAll(assistant.customBodies)
                 addAll(model.customBodies)
-            }
+            },
+            // 提示缓存路由亲和键：按会话固定，同一段前缀才总落在同一台机器上
+            cacheKey = conversationId
         )
         if (stream) {
             aiLoggingManager.addLog(

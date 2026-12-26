@@ -360,6 +360,34 @@ class ResponseAPIMessageTest {
         assertEquals("low", reasoning!!["effort"]?.jsonPrimitive?.content)
     }
 
+    @Test
+    fun `response request should carry prompt_cache_key when cache key provided`() {
+        val providerSetting = ProviderSetting.OpenAI(
+            baseUrl = "https://api.openai.com/v1"
+        )
+        val params = createReasoningParams().copy(cacheKey = "conv-abc-123")
+        val requestBody = invokeBuildRequestBody(
+            providerSetting = providerSetting,
+            params = params
+        )
+        assertEquals(
+            "conv-abc-123",
+            requestBody["prompt_cache_key"]?.jsonPrimitive?.content
+        )
+    }
+
+    @Test
+    fun `response request should omit prompt_cache_key when cache key absent`() {
+        val providerSetting = ProviderSetting.OpenAI(
+            baseUrl = "https://api.openai.com/v1"
+        )
+        val requestBody = invokeBuildRequestBody(
+            providerSetting = providerSetting,
+            params = createReasoningParams()
+        )
+        assertFalse(requestBody.containsKey("prompt_cache_key"))
+    }
+
     // ==================== Helper Functions ====================
 
     private fun createExecutedTool(

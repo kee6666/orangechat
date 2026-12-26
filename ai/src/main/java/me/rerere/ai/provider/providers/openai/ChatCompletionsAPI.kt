@@ -420,7 +420,7 @@ class ChatCompletionsAPI(
     }.buffer(Channel.UNLIMITED)
 
 
-    private fun buildChatCompletionRequest(
+    internal fun buildChatCompletionRequest(
         messages: List<UIMessage>,
         params: TextGenerationParams,
         providerSetting: ProviderSetting.OpenAI,
@@ -430,6 +430,10 @@ class ChatCompletionsAPI(
         return buildJsonObject {
             put("model", params.model.modelId)
             put("messages", buildMessages(messages, params.model))
+            // 提示缓存路由亲和键，同 ResponseAPI：同一会话同一个 key，提高命中稳定性
+            params.cacheKey?.takeIf { it.isNotBlank() }?.let {
+                put("prompt_cache_key", it)
+            }
 
             // 智谱 GLM 等 thinking 模型在开启深度思考时不允许设置 temperature/top_p,
             // 否则触发 "Invalid request body" (InvalidParameter) 400。

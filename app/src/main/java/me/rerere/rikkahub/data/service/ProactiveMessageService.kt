@@ -731,7 +731,8 @@ class ProactiveMessageTriggerService : android.app.Service(), KoinComponent {
                     customBody = buildList {
                         addAll(assistant.customBodies)
                         addAll(model.customBodies)
-                    }
+                    },
+                    cacheKey = conversationId.toString()
                 )
 
                 Log.d(TAG, "Calling AI API for proactive message with ${historyMessages.size} history messages, ${tools.size} tools (reasoning=${assistant.reasoningLevel}, model=${model.modelId}, provider=${providerSetting::class.simpleName})...")
