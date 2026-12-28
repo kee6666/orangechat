@@ -113,6 +113,8 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
 import kotlin.uuid.Uuid
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 @Composable
 fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null, autoStartVoice: Boolean = false) {
@@ -453,7 +455,7 @@ private fun ChatPageContent(
                         }
                         inputState.clearInput()
                     },
-                    onVoiceMessage = { url, duration, transcript ->
+                    onVoiceMessage = { url, duration, transcript, reading ->
                         if (currentChatModel == null) {
                             toaster.show("请先选择模型", type = ToastType.Error)
                             return@ChatInput
@@ -464,6 +466,9 @@ private fun ChatPageContent(
                                     url = url,
                                     duration = duration,
                                     transcript = transcript,
+                                    metadata = if (reading.isBlank()) null else buildJsonObject {
+                                        put("ears_reading", reading)
+                                    },
                                 )
                             )
                         )

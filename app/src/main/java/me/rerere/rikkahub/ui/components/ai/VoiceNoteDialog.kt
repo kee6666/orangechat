@@ -71,7 +71,7 @@ private const val MIN_DURATION_MS = 600L
 @Composable
 fun VoiceNoteDialog(
     onDismiss: () -> Unit,
-    onRecorded: (url: String, durationMs: Long, transcript: String) -> Unit,
+    onRecorded: (url: String, durationMs: Long, transcript: String, reading: String) -> Unit,
 ) {
     val context = LocalContext.current
     val toaster = LocalToaster.current
@@ -156,7 +156,7 @@ fun VoiceNoteDialog(
             if (transcript.isBlank()) {
                 toaster.show("这条我没听清字，先当哑的", type = ToastType.Warning)
             }
-            onRecorded(file.absolutePath, duration, transcript)
+            onRecorded(file.absolutePath, duration, transcript, ears?.reading.orEmpty())
         }
     }
 

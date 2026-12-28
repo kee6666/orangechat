@@ -159,7 +159,7 @@ fun ChatInput(
     onCancelClick: () -> Unit,
     onSendClick: () -> Unit,
     onLongSendClick: () -> Unit,
-    onVoiceMessage: ((url: String, duration: Long, transcript: String) -> Unit)? = null,
+    onVoiceMessage: ((url: String, duration: Long, transcript: String, reading: String) -> Unit)? = null,
     autoStartVoice: Boolean = false,
     onOpenWallet: () -> Unit = {},
 ) {
@@ -220,9 +220,9 @@ fun ChatInput(
     if (showVoiceNote) {
         VoiceNoteDialog(
             onDismiss = { showVoiceNote = false },
-            onRecorded = { url, dur, transcript ->
+            onRecorded = { url, dur, transcript, reading ->
                 showVoiceNote = false
-                onVoiceMessage?.invoke(url, dur, transcript)
+                onVoiceMessage?.invoke(url, dur, transcript, reading)
             },
         )
     }
@@ -267,7 +267,8 @@ fun ChatInput(
             onVoiceMessage?.invoke(
                 asrState.audioFilePath!!,
                 asrState.durationMs,
-                asrState.transcript
+                asrState.transcript,
+                ""
             )
             voiceMessageMode = false
         }

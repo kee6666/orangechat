@@ -6,6 +6,8 @@
 
 package me.rerere.rikkahub.data.ai.transformers
 
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 
@@ -23,11 +25,14 @@ object VoiceMessageTransformer : InputMessageTransformer {
                 parts = message.parts.map { part ->
                     when (part) {
                         is UIMessagePart.VoiceMessage -> {
-                            if (part.transcript.isNotBlank()) {
-                                UIMessagePart.Text(text = part.transcript)
-                            } else {
-                                UIMessagePart.Text(text = "[语音消息]")
-                            }
+                            // 耳朵的收听报告（2026-12-28）：怎么说的，跟着字一起给 AI
+                            val ears = part.metadata?.get("ears_reading")
+                                ?.let { (it as? JsonPrimitive)?.contentOrNull }
+                                ?.takeIf { it.isNotBlank() }
+                            val base = if (part.transcript.isNotBlank()) part.transcript else "[语音消息]"
+                            UIMessagePart.Text(
+                                text = if (ears == null) base else "$base\n[耳朵·语气] $ears"
+                            )
                         }
                         else -> part
                     }
