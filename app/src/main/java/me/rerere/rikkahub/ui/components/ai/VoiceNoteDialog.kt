@@ -44,6 +44,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import me.rerere.rikkahub.data.service.EarsUploader
 import me.rerere.rikkahub.ui.components.ui.permission.PermissionManager
 import me.rerere.rikkahub.ui.components.ui.permission.PermissionRecordAudio
 import me.rerere.rikkahub.ui.components.ui.permission.rememberPermissionState
@@ -147,7 +148,10 @@ fun VoiceNoteDialog(
         }
         uploading = true
         scope.launch {
-            val transcript = runCatching { transcribe(httpClient, file) }.getOrNull().orEmpty()
+            // 先走耳朵（转写 + 语气报告，2026-12-28）；炸了退回老 ASR，再不行当哑的
+            val ears = runCatching { EarsUploader.send(file) }.getOrNull()
+            val transcript = ears?.text?.takeIf { it.isNotBlank() }
+                ?: runCatching { transcribe(httpClient, file) }.getOrNull().orEmpty()
             uploading = false
             if (transcript.isBlank()) {
                 toaster.show("这条我没听清字，先当哑的", type = ToastType.Warning)
