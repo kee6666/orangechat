@@ -420,12 +420,14 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
 
     private fun JsonArrayBuilder.addAssistantMessage(message: UIMessage) {
         val groups = groupPartsByToolBoundary(message.parts)
+        // 这条 assistant 消息里还有 tool_use 才需要回传 thinking 块
+        val keepReasoning = message.parts.any { it is UIMessagePart.Tool }
         val contentBuffer = mutableListOf<JsonObject>()
 
         for (group in groups) {
             when (group) {
                 is PartGroup.Content -> {
-                    group.parts.mapNotNull { it.toContentBlock() }.forEach { contentBuffer.add(it) }
+                    group.parts.mapNotNull { it.toContentBlock(includeReasoning = keepReasoning) }.forEach { contentBuffer.add(it) }
                 }
 
                 is PartGroup.Tools -> {
@@ -476,7 +478,7 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
         })
     }
 
-    private fun UIMessagePart.toContentBlock(): JsonObject? = when (this) {
+    private fun UIMessagePart.toContentBlock(includeReasoning: Boolean = true): JsonObject? = when (this) {
         is UIMessagePart.Text -> buildJsonObject {
             put("type", "text")
             put("text", text)
@@ -497,7 +499,9 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
             }
         }
 
-        is UIMessagePart.Reasoning -> buildJsonObject {
+        // 历史里的思考块只在"这一轮还要接着调工具"时才必须回传（Anthropic 要求），
+        // 纯聊天的上一轮思考再塞回去，只是白涨 prompt token，还会把后面每一轮都顶高一截。
+        is UIMessagePart.Reasoning -> if (!includeReasoning) null else buildJsonObject {
             put("type", "thinking")
             put("thinking", reasoning)
             metadata?.forEach { (key, value) -> put(key, value) }
